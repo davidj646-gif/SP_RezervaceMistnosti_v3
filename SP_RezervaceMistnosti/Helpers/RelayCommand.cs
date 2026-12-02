@@ -1,8 +1,7 @@
-﻿using System.Windows.Input;
+using System.Windows.Input;
 
 namespace Sklad
 {
-    // Tato třída je váš "RelayCommand"
     public class RelayCommand : ICommand
     {
         private readonly Action<object?> _execute;
@@ -19,6 +18,8 @@ namespace Sklad
             add { CommandManager.RequerySuggested += value; }
             remove { CommandManager.RequerySuggested -= value; }
         }
+
+        public static void ObnovitDostupnost() => CommandManager.InvalidateRequerySuggested();
 
         public bool CanExecute(object? parameter)
         {

@@ -1,6 +1,7 @@
 using DataEntity;
 using Microsoft.EntityFrameworkCore;
 using Sklad;
+using SP_RezervaceMistnosti.Helpers;
 using System.Data.Common;
 using System.Windows;
 
@@ -19,7 +20,7 @@ namespace SP_RezervaceMistnosti
             }
             catch (DbException chyba)
             {
-                Globals.ZobrazitChybuDatabaze(null, "Databázi rezervací se nepodařilo otevřít.", chyba);
+                Globals.ZobrazitChybuDatabaze(new Dialogy(null), "Databázi rezervací se nepodařilo otevřít.", chyba);
                 Shutdown(1);
                 return;
             }

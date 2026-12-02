@@ -60,10 +60,10 @@ namespace DataEntity.Data.Base
         }
 
         /// <summary>Vrátí všechny validační výsledky pro celý objekt (všechny vlastnosti).</summary>
-        public IReadOnlyList<ValidationResult> ValidateAll()
+        public IReadOnlyList<ValidationResult> ValidateAll(IDictionary<object, object?>? polozky = null)
         {
             var results = new List<ValidationResult>();
-            var context = new ValidationContext(this);
+            var context = new ValidationContext(this, null, polozky);
             Validator.TryValidateObject(this, context, results, validateAllProperties: true);
             return results;
         }

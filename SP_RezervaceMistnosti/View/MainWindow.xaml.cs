@@ -1,8 +1,7 @@
 using DataEntity;
 using DataEntity.Data;
-using Sklad;
+using SP_RezervaceMistnosti.Helpers;
 using SP_RezervaceMistnosti.ViewModels;
-using System.Data.Common;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -11,121 +10,51 @@ namespace SP_RezervaceMistnosti.View
 {
     public partial class MainWindow : Window
     {
-        private readonly MainWindowVM _vm = new();
+        private readonly MainWindowVM _vm;
 
         public MainWindow()
         {
             InitializeComponent();
+            _vm = new MainWindowVM(new Dialogy(this), OtevritRezervaci, OtevritCiselnik);
             DataContext = _vm;
-            Loaded += (_, _) => Nacist(true);
-        }
-
-        private void Nacist(bool nacistCiselniky)
-        {
-            var termin = Budouci.IsChecked == true ? FiltrTerminu.Budouci
-                : Historie.IsChecked == true ? FiltrTerminu.Historie : FiltrTerminu.Vsechny;
-            try
-            {
-                using var db = new RezervaceDbContext();
-                _vm.Nacist(db, termin, nacistCiselniky);
-            }
-            catch (DbException chyba)
-            {
-                Globals.ZobrazitChybuDatabaze(this, "Přehled se nepodařilo načíst.", chyba);
-            }
-        }
-
-        private void Obnovit_Click(object sender, RoutedEventArgs e) => Nacist(true);
-        private void Vyhledat_Click(object sender, RoutedEventArgs e) => Nacist(false);
-        private void Pridat_Click(object sender, RoutedEventArgs e) => OtevritRezervaci(null);
-
-        private void Zmenit_Click(object sender, RoutedEventArgs e)
-        {
-            if (_vm.VybranaRezervace is { } rezervace)
-                OtevritRezervaci(rezervace.RezervaceId);
+            Loaded += (_, _) => _vm.AktualizovatCommand.Execute(null);
         }
 
         private void Prehled_DoubleClick(object sender, MouseButtonEventArgs e)
         {
             if (e.OriginalSource is DependencyObject prvek &&
-                ItemsControl.ContainerFromElement(Prehled, prvek) is DataGridRow { Item: Rezervace rezervace })
-                OtevritRezervaci(rezervace.RezervaceId);
+                ItemsControl.ContainerFromElement(Prehled, prvek) is DataGridRow { Item: Rezervace rezervace } &&
+                _vm.ZmenitCommand.CanExecute(rezervace))
+                _vm.ZmenitCommand.Execute(rezervace);
         }
 
-        private void OtevritRezervaci(int? id)
+        private bool OtevritRezervaci(RezervaceDbContext db, Rezervace? rezervace)
         {
-            try
-            {
-                using var db = new RezervaceDbContext();
-                var rezervace = id.HasValue ? db.Rezervace.Find(id.Value) : null;
-                if (id.HasValue && rezervace is null)
-                {
-                    MessageBox.Show(this, "Vybraná rezervace už neexistuje.", "Záznam se změnil",
-                        MessageBoxButton.OK, MessageBoxImage.Information);
-                    Nacist(false);
-                    return;
-                }
+            string nazev = rezervace is null ? "Přidání rezervace" : "Změna rezervace";
+            var editor = new RezervaceEditView();
+            var dialog = VytvoritDialog(nazev, editor, 790, 645, 740, 470);
+            var vm = new RezervaceEditVM(db, rezervace, new Dialogy(dialog), nazev);
 
-                string nazev = id.HasValue ? "Změna rezervace" : "Přidání rezervace";
-                var editor = new RezervaceEditView(db, rezervace, nazev);
-                var dialog = VytvoritDialog(nazev, editor, 790, 645, 740, 470);
-                if (dialog.ShowDialog() == true)
-                    Nacist(false);
-            }
-            catch (DbException chyba)
-            {
-                Globals.ZobrazitChybuDatabaze(this, "Formulář rezervace se nepodařilo načíst.", chyba);
-            }
+            ZobrazitDialog(dialog, editor, vm);
+            return vm.Ulozeno;
         }
 
-        private void Smazat_Click(object sender, RoutedEventArgs e)
+        private void OtevritCiselnik(RezervaceDbContext db, bool mistnosti)
         {
-            if (_vm.VybranaRezervace is not { } rezervace)
-                return;
+            string nazev = mistnosti ? "Zasedací místnosti" : "Zaměstnanci";
+            var ciselnik = new CiselnikView(mistnosti);
+            var dialog = VytvoritDialog(nazev, ciselnik, mistnosti ? 570 : 720, 500, mistnosti ? 490 : 650, 380);
+            var vm = new CiselnikVM(db, mistnosti, new Dialogy(dialog), nazev, ciselnik.DokoncitEditaci, ciselnik.ZrusitEditaci);
 
-            if (rezervace.CasDo <= DateTime.Now)
-            {
-                MessageBox.Show(this, "Uskutečněnou rezervaci nelze smazat.", "Historie rezervací",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-                Nacist(false);
-                return;
-            }
-
-            var text = $"Smazat rezervaci místnosti {rezervace.Mistnost.NazevMistnosti} "
-                + $"od {rezervace.CasOd:dd.MM.yyyy HH:mm}?";
-            if (MessageBox.Show(this, text, "Smazat rezervaci", MessageBoxButton.YesNo,
-                    MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
-
-            using var db = new RezervaceDbContext();
-            db.Rezervace.Remove(new Rezervace
-            {
-                RezervaceId = rezervace.RezervaceId,
-                RowVersion = rezervace.RowVersion
-            });
-            Globals.UlozitData(db, this);
-            Nacist(false);
+            ZobrazitDialog(dialog, ciselnik, vm);
         }
 
-        private void Mistnosti_Click(object sender, RoutedEventArgs e) => OtevritCiselnik(true);
-        private void Zamestnanci_Click(object sender, RoutedEventArgs e) => OtevritCiselnik(false);
-
-        private void OtevritCiselnik(bool mistnosti)
+        private static void ZobrazitDialog(Window dialog, UserControl obsah, EditorVM vm)
         {
-            try
-            {
-                using var db = new RezervaceDbContext();
-                var ciselnik = new CiselnikView(db, mistnosti);
-                var dialog = VytvoritDialog(ciselnik.Nazev, ciselnik, mistnosti ? 570 : 720, 500,
-                    mistnosti ? 490 : 650, 380);
-                dialog.Closing += ciselnik.PriZavirani;
-                dialog.ShowDialog();
-                Nacist(true);
-            }
-            catch (DbException chyba)
-            {
-                Globals.ZobrazitChybuDatabaze(this, "Číselník se nepodařilo načíst.", chyba);
-            }
+            obsah.DataContext = vm;
+            vm.ZavritPozadovano += dialog.Close;
+            dialog.Closing += (_, e) => e.Cancel = !vm.PovolitZavreni();
+            dialog.ShowDialog();
         }
 
         private Window VytvoritDialog(string nazev, UserControl obsah,

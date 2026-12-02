@@ -1,33 +1,30 @@
 using DataEntity;
 using DataEntity.Data;
 using Microsoft.EntityFrameworkCore;
+using Sklad;
+using SP_RezervaceMistnosti.Helpers;
+using System.Collections.ObjectModel;
+using System.Data.Common;
 using System.Globalization;
+using System.Windows.Input;
 
 namespace SP_RezervaceMistnosti.ViewModels
 {
-    internal sealed class RezervaceEditVM : BaseVM
+    internal sealed class RezervaceEditVM : EditorVM
     {
         private static readonly string[] FormatyCasu = ["H:mm", "H:mm:ss", "H:mm:ss.FFFFFFF"];
-        private readonly RezervaceDbContext _db;
         private readonly Rezervace _rezervace;
         private readonly DateTime _puvodniCasOd;
         private readonly DateTime _puvodniCasDo;
         private readonly int _puvodniMistnostId;
-        private DateTime? _datumOd;
-        private DateTime? _datumDo;
-        private string _casOd;
-        private string _casDo;
-        private string _minimalniKapacita = "1";
-        private IReadOnlyList<Mistnosti> _dostupneMistnosti = [];
-        private Mistnosti? _vybranaMistnost;
-        private Zamestnanci? _vybranyZamestnanec;
-        private string _ucel;
-        private string _stavHledani = string.Empty;
         private int? _preferovanaMistnostId;
+        private StavFormulare _puvodniStav;
 
-        public RezervaceEditVM(RezervaceDbContext db, Rezervace? rezervace)
+        public RezervaceEditVM(RezervaceDbContext db, Rezervace? rezervace, IDialogy dialogy, string nazev)
+            : base(db, dialogy, zavritPoUlozeni: true)
         {
-            _db = db;
+            Nazev = nazev;
+            VyhledatCommand = new RelayCommand(_ => Vyhledat());
             var nyni = DateTime.Now;
             var zacatek = nyni.Date.AddHours(nyni.Hour + 1);
             _rezervace = rezervace ?? new Rezervace
@@ -35,79 +32,82 @@ namespace SP_RezervaceMistnosti.ViewModels
                 CasOd = zacatek,
                 CasDo = zacatek.AddHours(1)
             };
-            _datumOd = _rezervace.CasOd.Date;
-            _datumDo = _rezervace.CasDo.Date;
+            DatumOd = _rezervace.CasOd.Date;
+            DatumDo = _rezervace.CasDo.Date;
             _puvodniCasOd = _rezervace.CasOd;
             _puvodniCasDo = _rezervace.CasDo;
             _puvodniMistnostId = _rezervace.MistnostiId;
-            _casOd = FormatovatCas(_rezervace.CasOd);
-            _casDo = FormatovatCas(_rezervace.CasDo);
-            _ucel = _rezervace.Ucel;
+            CasOd = FormatovatCas(_rezervace.CasOd);
+            CasDo = FormatovatCas(_rezervace.CasDo);
+            Ucel = _rezervace.Ucel;
             _preferovanaMistnostId = rezervace?.MistnostiId;
 
-            Zamestnanci = db.Zamestnanci.AsNoTracking()
-                .OrderBy(z => z.Prijmeni).ThenBy(z => z.Jmeno).ThenBy(z => z.ZamestnanciId).ToList();
-            _vybranyZamestnanec = Zamestnanci.FirstOrDefault(z => z.ZamestnanciId == rezervace?.ZamestnanciId);
+            Zamestnanci = new(db.Zamestnanci.AsNoTracking()
+                .OrderBy(z => z.Prijmeni).ThenBy(z => z.Jmeno).ThenBy(z => z.ZamestnanciId).ToList());
+            VybranyZamestnanec = Zamestnanci.FirstOrDefault(z => z.ZamestnanciId == rezervace?.ZamestnanciId);
+            NacistDostupneMistnosti();
+            _puvodniStav = ZachytitStav();
         }
 
-        public bool JeNova => _rezervace.RezervaceId == 0;
-        public IReadOnlyList<Zamestnanci> Zamestnanci { get; }
-        public IReadOnlyList<Mistnosti> DostupneMistnosti => _dostupneMistnosti;
-        public string StavHledani => _stavHledani;
+        public string Nazev { get; }
+        public ICommand VyhledatCommand { get; }
+        private bool JeNova => _rezervace.RezervaceId == 0;
+        public ObservableCollection<Zamestnanci> Zamestnanci { get; }
+        public ObservableCollection<Mistnosti> DostupneMistnosti { get; private set; } = [];
+        public string StavHledani { get; private set; } = string.Empty;
+        public string ChybaFormulare { get; private set; } = string.Empty;
 
-        public DateTime? DatumOd
+        public DateTime? DatumOd { get; set; }
+        public DateTime? DatumDo { get; set; }
+        public string CasOd { get; set; } = string.Empty;
+        public string CasDo { get; set; } = string.Empty;
+        public string MinimalniKapacita { get; set; } = "1";
+        public Mistnosti? VybranaMistnost { get; set; }
+        public Zamestnanci? VybranyZamestnanec { get; set; }
+        public string Ucel { get; set; } = string.Empty;
+
+        private void OnDatumOdChanged() => ZrusitVysledky();
+        private void OnDatumDoChanged() => ZrusitVysledky();
+        private void OnCasOdChanged() => ZrusitVysledky();
+        private void OnCasDoChanged() => ZrusitVysledky();
+        private void OnMinimalniKapacitaChanged() => ZrusitVysledky();
+
+        private void OnVybranaMistnostChanged()
         {
-            get => _datumOd;
-            set { if (SetProperty(ref _datumOd, value)) ZrusitVysledky(); }
+            if (VybranaMistnost is not null)
+                _preferovanaMistnostId = VybranaMistnost.MistnostiId;
         }
 
-        public DateTime? DatumDo
+        protected override bool MaZmeny() => ZachytitStav() != _puvodniStav || Db.ChangeTracker.HasChanges();
+
+        protected override bool PripravitUlozeni()
         {
-            get => _datumDo;
-            set { if (SetProperty(ref _datumDo, value)) ZrusitVysledky(); }
+            ChybaFormulare = OveritUlozeni() ?? string.Empty;
+            return ChybaFormulare.Length == 0;
         }
 
-        public string CasOd
-        {
-            get => _casOd;
-            set { if (SetProperty(ref _casOd, value)) ZrusitVysledky(); }
-        }
+        protected override void PoUlozeni() => _puvodniStav = ZachytitStav();
 
-        public string CasDo
-        {
-            get => _casDo;
-            set { if (SetProperty(ref _casDo, value)) ZrusitVysledky(); }
-        }
+        private StavFormulare ZachytitStav() => new(DatumOd, DatumDo, CasOd, CasDo, MinimalniKapacita,
+            VybranaMistnost?.MistnostiId, VybranyZamestnanec?.ZamestnanciId, Ucel);
 
-        public string MinimalniKapacita
-        {
-            get => _minimalniKapacita;
-            set { if (SetProperty(ref _minimalniKapacita, value)) ZrusitVysledky(); }
-        }
+        private readonly record struct StavFormulare(DateTime? DatumOd, DateTime? DatumDo, string CasOd,
+            string CasDo, string Kapacita, int? Mistnost, int? Zamestnanec, string Ucel);
 
-        public Mistnosti? VybranaMistnost
+        private void Vyhledat()
         {
-            get => _vybranaMistnost;
-            set
+            ChybaFormulare = string.Empty;
+            try
             {
-                if (SetProperty(ref _vybranaMistnost, value) && value is not null)
-                    _preferovanaMistnostId = value.MistnostiId;
+                NacistDostupneMistnosti();
+            }
+            catch (DbException chyba)
+            {
+                Globals.ZobrazitChybuDatabaze(Dialogy, "Místnosti se nepodařilo vyhledat.", chyba);
             }
         }
 
-        public Zamestnanci? VybranyZamestnanec
-        {
-            get => _vybranyZamestnanec;
-            set => SetProperty(ref _vybranyZamestnanec, value);
-        }
-
-        public string Ucel
-        {
-            get => _ucel;
-            set => SetProperty(ref _ucel, value);
-        }
-
-        public void VyhledatMistnosti()
+        private void NacistDostupneMistnosti()
         {
             var chyba = ZkontrolovatTermin(out var od, out var konec, out int kapacita);
             if (chyba is not null)
@@ -118,14 +118,14 @@ namespace SP_RezervaceMistnosti.ViewModels
 
             var mistnosti = DotazNaDostupneMistnosti(od, konec, kapacita)
                 .OrderBy(m => m.NazevMistnosti).ThenBy(m => m.MistnostiId).ToList();
-            SetProperty(ref _dostupneMistnosti, mistnosti, nameof(DostupneMistnosti));
+            DostupneMistnosti = new(mistnosti);
             VybranaMistnost = mistnosti.FirstOrDefault(m => m.MistnostiId == _preferovanaMistnostId);
-            SetProperty(ref _stavHledani, mistnosti.Count == 0
+            StavHledani = mistnosti.Count == 0
                 ? "Pro zadaný termín a kapacitu není žádná místnost dostupná."
-                : string.Empty, nameof(StavHledani));
+                : string.Empty;
         }
 
-        public string? PripravitUlozeni()
+        private string? OveritUlozeni()
         {
             var chyba = ZkontrolovatTermin(out var od, out var konec, out int kapacita);
             if (chyba is not null)
@@ -141,7 +141,7 @@ namespace SP_RezervaceMistnosti.ViewModels
             int mistnostId = VybranaMistnost.MistnostiId;
             if (!DotazNaDostupneMistnosti(od, konec, kapacita).Any(m => m.MistnostiId == mistnostId))
             {
-                VyhledatMistnosti();
+                NacistDostupneMistnosti();
                 return "Vybraná místnost už pro tento termín a kapacitu není dostupná.";
             }
 
@@ -153,14 +153,14 @@ namespace SP_RezervaceMistnosti.ViewModels
             _rezervace.CasOd = od;
             _rezervace.CasDo = konec;
 
-            if (jeNova && _db.Entry(_rezervace).State == EntityState.Detached)
+            if (jeNova && Db.Entry(_rezervace).State == EntityState.Detached)
             {
                 _rezervace.DatumVytvoreni = DateTime.Now;
-                _db.Rezervace.Add(_rezervace);
+                Db.Rezervace.Add(_rezervace);
             }
             else if (!jeNova)
             {
-                var entry = _db.Entry(_rezervace);
+                var entry = Db.Entry(_rezervace);
                 entry.Property(r => r.CasOd).IsModified = od != _puvodniCasOd;
                 entry.Property(r => r.CasDo).IsModified = konec != _puvodniCasDo;
             }
@@ -170,9 +170,9 @@ namespace SP_RezervaceMistnosti.ViewModels
 
         private void ZrusitVysledky(string zprava = "Pro změněný termín nebo kapacitu znovu vyhledejte místnosti.")
         {
-            SetProperty(ref _dostupneMistnosti, [], nameof(DostupneMistnosti));
+            DostupneMistnosti.Clear();
             VybranaMistnost = null;
-            SetProperty(ref _stavHledani, zprava, nameof(StavHledani));
+            StavHledani = zprava;
         }
 
         private string? ZkontrolovatTermin(out DateTime od, out DateTime konec, out int kapacita)
@@ -204,14 +204,14 @@ namespace SP_RezervaceMistnosti.ViewModels
         private IQueryable<Mistnosti> DotazNaDostupneMistnosti(DateTime od, DateTime konec, int kapacita)
         {
             var rezervaceId = _rezervace.RezervaceId;
-            var mistnosti = _db.Mistnosti.AsNoTracking().Where(m => m.Kapacita >= kapacita);
+            var mistnosti = Db.Mistnosti.AsNoTracking().Where(m => m.Kapacita >= kapacita);
 
             // U historie bez původních časů lze upravit detail ve stávající místnosti.
             if (!JeNova && od == _puvodniCasOd && konec == _puvodniCasDo
                 && (konec <= od || konec - od > TimeSpan.FromHours(8)))
                 return mistnosti.Where(m => m.MistnostiId == _puvodniMistnostId);
 
-            return mistnosti.Where(m => !_db.Rezervace.Any(r => r.RezervaceId != rezervaceId
+            return mistnosti.Where(m => !Db.Rezervace.Any(r => r.RezervaceId != rezervaceId
                 && r.MistnostiId == m.MistnostiId && r.CasOd < konec && od < r.CasDo));
         }
 

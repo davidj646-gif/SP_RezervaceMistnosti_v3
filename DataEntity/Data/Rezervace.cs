@@ -10,7 +10,7 @@ namespace DataEntity.Data
 {
     [AddINotifyPropertyChangedInterface]
     [Table("Rezervace")]
-    public class Rezervace : Base.BaseModel
+    public class Rezervace : Base.BaseModel, IValidatableObject
     {
         [Key]
         public int RezervaceId { get; set; }
@@ -39,8 +39,13 @@ namespace DataEntity.Data
         [NotMapped]
         public Enums.RezervaceStav Stav => DateTime.Now < CasOd ? Enums.RezervaceStav.Budouci : DateTime.Now >= CasOd && DateTime.Now <= CasDo ? Enums.RezervaceStav.Probihajici : Enums.RezervaceStav.Uskutecnena;
 
-        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) // Integritní omezení pro rezervace (např. max 8 hodin, CasDo > CasOd)
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
+            if (validationContext.Items.TryGetValue(nameof(CasOd), out var puvodniOd) && puvodniOd is DateTime od
+                && validationContext.Items.TryGetValue(nameof(CasDo), out var puvodniDo) && puvodniDo is DateTime konec
+                && CasOd == od && CasDo == konec)
+                yield break;
+
             if (CasDo <= CasOd) yield return new("Ukončení musí být pozdější než zahájení.", [nameof(CasDo)]);
             if (CasDo - CasOd > TimeSpan.FromHours(8)) yield return new("Rezervace smí trvat nejvýše 8 hodin.", [nameof(CasDo)]);
         }
