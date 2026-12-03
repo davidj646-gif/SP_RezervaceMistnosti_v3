@@ -1,9 +1,9 @@
-using DataEntity;
 using DataEntity.Data;
 using DataEntity.Data.Base;
 using Microsoft.EntityFrameworkCore;
 using Sklad;
 using SP_RezervaceMistnosti.Helpers;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Data.Common;
 using System.Windows.Data;
@@ -11,13 +11,13 @@ using System.Windows.Input;
 
 namespace SP_RezervaceMistnosti.ViewModels
 {
-    internal sealed class CiselnikVM : EditorVM
+    internal sealed class CiselnikVM : EditorVM, IDisposable
     {
         private readonly Func<bool> _dokoncitEditaci;
         private readonly Action _zrusitEditaci;
 
-        public CiselnikVM(RezervaceDbContext db, bool mistnosti, IDialogy dialogy, string nazev,
-            Func<bool> dokoncitEditaci, Action zrusitEditaci) : base(db, dialogy, zavritPoUlozeni: false)
+        public CiselnikVM(bool mistnosti, IDialogy dialogy, string nazev,
+            Func<bool> dokoncitEditaci, Action zrusitEditaci) : base(dialogy, zavritPoUlozeni: false)
         {
             Nazev = nazev;
             _dokoncitEditaci = dokoncitEditaci;
@@ -25,18 +25,19 @@ namespace SP_RezervaceMistnosti.ViewModels
 
             if (mistnosti)
             {
-                db.Mistnosti.OrderBy(m => m.MistnostiId).Load();
-                Polozky = CollectionViewSource.GetDefaultView(db.Mistnosti.Local.ToObservableCollection());
+                Globals.context.Mistnosti.OrderBy(m => m.MistnostiId).Load();
+                Polozky = CollectionViewSource.GetDefaultView(Globals.context.Mistnosti.Local.ToObservableCollection());
             }
             else
             {
-                db.Zamestnanci.OrderBy(z => z.ZamestnanciId).Load();
-                Polozky = CollectionViewSource.GetDefaultView(db.Zamestnanci.Local.ToObservableCollection());
+                Globals.context.Zamestnanci.OrderBy(z => z.ZamestnanciId).Load();
+                Polozky = CollectionViewSource.GetDefaultView(Globals.context.Zamestnanci.Local.ToObservableCollection());
             }
 
             NavigovatCommand = new RelayCommand(Navigovat, MuzeNavigovat);
             SmazatCommand = new RelayCommand(_ => Smazat(), _ => VybranyZaznam is BaseModel);
-            Polozky.CollectionChanged += (_, _) => AktualizovatPozici();
+            Polozky.SortDescriptions.Clear();
+            Polozky.CollectionChanged += PriZmenePolozek;
             VybranyZaznam = Polozky.OfType<BaseModel>().FirstOrDefault();
         }
 
@@ -56,9 +57,11 @@ namespace SP_RezervaceMistnosti.ViewModels
             }
         }
 
+        public void Dispose() => Polozky.CollectionChanged -= PriZmenePolozek;
+
         public void ZacitEditaci() => Vysledek = string.Empty;
 
-        protected override bool MaZmeny() => !_dokoncitEditaci() || Db.ChangeTracker.HasChanges();
+        protected override bool MaZmeny() => !_dokoncitEditaci() || Globals.context.ChangeTracker.HasChanges();
 
         protected override bool PripravitUlozeni()
         {
@@ -69,6 +72,10 @@ namespace SP_RezervaceMistnosti.ViewModels
             Dialogy.Varovani("Opravte neplatnou hodnotu v upravovaném řádku.", "Zkontrolujte údaje");
             return false;
         }
+
+        protected override void PredVracenim() => _zrusitEditaci();
+
+        private void PriZmenePolozek(object? sender, NotifyCollectionChangedEventArgs e) => AktualizovatPozici();
 
         protected override void PoUlozeni() => Vysledek = "Změny uloženy.";
 
@@ -123,8 +130,8 @@ namespace SP_RezervaceMistnosti.ViewModels
             {
                 bool maRezervace = zaznam switch
                 {
-                    Mistnosti { MistnostiId: > 0 } mistnost => Db.Rezervace.Any(r => r.MistnostiId == mistnost.MistnostiId),
-                    Zamestnanci { ZamestnanciId: > 0 } zamestnanec => Db.Rezervace.Any(r => r.ZamestnanciId == zamestnanec.ZamestnanciId),
+                    Mistnosti { MistnostiId: > 0 } mistnost => Globals.context.Rezervace.Any(r => r.MistnostiId == mistnost.MistnostiId),
+                    Zamestnanci { ZamestnanciId: > 0 } zamestnanec => Globals.context.Rezervace.Any(r => r.ZamestnanciId == zamestnanec.ZamestnanciId),
                     _ => false
                 };
 
@@ -144,8 +151,8 @@ namespace SP_RezervaceMistnosti.ViewModels
                 return;
 
             _zrusitEditaci();
-            if (Db.Entry(zaznam).State != EntityState.Detached)
-                Db.Remove(zaznam);
+            if (Globals.context.Entry(zaznam).State != EntityState.Detached)
+                Globals.context.Remove(zaznam);
             Vysledek = "Smazání potvrďte tlačítkem Uložit.";
         }
     }

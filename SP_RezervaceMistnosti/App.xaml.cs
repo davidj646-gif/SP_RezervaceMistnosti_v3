@@ -1,5 +1,4 @@
 using DataEntity;
-using Microsoft.EntityFrameworkCore;
 using Sklad;
 using SP_RezervaceMistnosti.Helpers;
 using System.Data.Common;
@@ -14,9 +13,9 @@ namespace SP_RezervaceMistnosti
             base.OnStartup(e);
             try
             {
-                using var context = new RezervaceDbContext();
-                context.Database.Migrate();
-                context.SeedIfEmpty();
+                Globals.context = new RezervaceDbContext();
+                Globals.context.EnsureCreatedAndSeed();
+                Globals.context.ChangeTracker.Clear();
             }
             catch (DbException chyba)
             {
@@ -27,6 +26,12 @@ namespace SP_RezervaceMistnosti
 
             MainWindow = new View.MainWindow();
             MainWindow.Show();
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            Globals.context?.Dispose();
+            base.OnExit(e);
         }
     }
 }

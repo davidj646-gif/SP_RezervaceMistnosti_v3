@@ -1,4 +1,3 @@
-using DataEntity;
 using DataEntity.Data;
 using Microsoft.EntityFrameworkCore;
 using Sklad;
@@ -20,8 +19,8 @@ namespace SP_RezervaceMistnosti.ViewModels
         private int? _preferovanaMistnostId;
         private StavFormulare _puvodniStav;
 
-        public RezervaceEditVM(RezervaceDbContext db, Rezervace? rezervace, IDialogy dialogy, string nazev)
-            : base(db, dialogy, zavritPoUlozeni: true)
+        public RezervaceEditVM(Rezervace? rezervace, IDialogy dialogy, string nazev)
+            : base(dialogy, zavritPoUlozeni: true)
         {
             Nazev = nazev;
             VyhledatCommand = new RelayCommand(_ => Vyhledat());
@@ -42,7 +41,7 @@ namespace SP_RezervaceMistnosti.ViewModels
             Ucel = _rezervace.Ucel;
             _preferovanaMistnostId = rezervace?.MistnostiId;
 
-            Zamestnanci = new(db.Zamestnanci.AsNoTracking()
+            Zamestnanci = new(Globals.context.Zamestnanci.AsNoTracking()
                 .OrderBy(z => z.Prijmeni).ThenBy(z => z.Jmeno).ThenBy(z => z.ZamestnanciId).ToList());
             VybranyZamestnanec = Zamestnanci.FirstOrDefault(z => z.ZamestnanciId == rezervace?.ZamestnanciId);
             NacistDostupneMistnosti();
@@ -78,7 +77,7 @@ namespace SP_RezervaceMistnosti.ViewModels
                 _preferovanaMistnostId = VybranaMistnost.MistnostiId;
         }
 
-        protected override bool MaZmeny() => ZachytitStav() != _puvodniStav || Db.ChangeTracker.HasChanges();
+        protected override bool MaZmeny() => ZachytitStav() != _puvodniStav || Globals.context.ChangeTracker.HasChanges();
 
         protected override bool PripravitUlozeni()
         {
@@ -153,14 +152,14 @@ namespace SP_RezervaceMistnosti.ViewModels
             _rezervace.CasOd = od;
             _rezervace.CasDo = konec;
 
-            if (jeNova && Db.Entry(_rezervace).State == EntityState.Detached)
+            if (jeNova && Globals.context.Entry(_rezervace).State == EntityState.Detached)
             {
                 _rezervace.DatumVytvoreni = DateTime.Now;
-                Db.Rezervace.Add(_rezervace);
+                Globals.context.Rezervace.Add(_rezervace);
             }
             else if (!jeNova)
             {
-                var entry = Db.Entry(_rezervace);
+                var entry = Globals.context.Entry(_rezervace);
                 entry.Property(r => r.CasOd).IsModified = od != _puvodniCasOd;
                 entry.Property(r => r.CasDo).IsModified = konec != _puvodniCasDo;
             }
@@ -204,14 +203,14 @@ namespace SP_RezervaceMistnosti.ViewModels
         private IQueryable<Mistnosti> DotazNaDostupneMistnosti(DateTime od, DateTime konec, int kapacita)
         {
             var rezervaceId = _rezervace.RezervaceId;
-            var mistnosti = Db.Mistnosti.AsNoTracking().Where(m => m.Kapacita >= kapacita);
+            var mistnosti = Globals.context.Mistnosti.AsNoTracking().Where(m => m.Kapacita >= kapacita);
 
             // U historie bez původních časů lze upravit detail ve stávající místnosti.
             if (!JeNova && od == _puvodniCasOd && konec == _puvodniCasDo
                 && (konec <= od || konec - od > TimeSpan.FromHours(8)))
                 return mistnosti.Where(m => m.MistnostiId == _puvodniMistnostId);
 
-            return mistnosti.Where(m => !Db.Rezervace.Any(r => r.RezervaceId != rezervaceId
+            return mistnosti.Where(m => !Globals.context.Rezervace.Any(r => r.RezervaceId != rezervaceId
                 && r.MistnostiId == m.MistnostiId && r.CasOd < konec && od < r.CasDo));
         }
 

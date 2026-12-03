@@ -1,3 +1,4 @@
+using DataEntity;
 using DataEntity.Data;
 using DataEntity.Data.Base;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,9 @@ namespace Sklad
 {
     internal static class Globals
     {
-        public static bool UlozitData(DbContext context, IDialogy dialogy)
+        public static RezervaceDbContext context { get; set; } = null!;
+
+        public static bool UlozitData(IDialogy dialogy)
         {
             var chyby = context.ChangeTracker.Entries<BaseModel>()
                 .Where(e => e.State is EntityState.Added or EntityState.Modified)
@@ -43,7 +46,7 @@ namespace Sklad
             return false;
         }
 
-        public static bool PovolitZavreni(DbContext context, IDialogy dialogy, bool maZmeny, Func<bool> ulozit)
+        public static bool PovolitZavreni(IDialogy dialogy, bool maZmeny, Func<bool> ulozit, Action predVracenim)
         {
             if (!maZmeny)
                 return true;
@@ -53,11 +56,39 @@ namespace Sklad
                 case VolbaZmen.Ulozit:
                     return ulozit();
                 case VolbaZmen.Zahodit:
-                    context.ChangeTracker.Clear();
-                    return true;
+                    try
+                    {
+                        predVracenim();
+                        Vratit();
+                        return true;
+                    }
+                    catch (DbException chyba)
+                    {
+                        ZobrazitChybuDatabaze(dialogy, "Změny se nepodařilo vrátit.", chyba);
+                        return false;
+                    }
                 default:
                     return false;
             }
+        }
+
+        public static void Vratit()
+        {
+            foreach (var zaznam in context.ChangeTracker.Entries().ToList())
+            {
+                if (zaznam.State == EntityState.Added)
+                    zaznam.State = EntityState.Detached;
+                else if (zaznam.State is EntityState.Modified or EntityState.Deleted)
+                    zaznam.Reload();
+            }
+        }
+
+        public static void UvolnitNactene<TEntity>() where TEntity : BaseModel
+        {
+            // Další otevření dialogu načte aktuální hodnoty do stejného kontextu.
+            foreach (var zaznam in context.ChangeTracker.Entries<TEntity>()
+                         .Where(z => z.State == EntityState.Unchanged).ToList())
+                zaznam.State = EntityState.Detached;
         }
 
         public static void ZobrazitChybuDatabaze(IDialogy dialogy, string zprava, Exception chyba)

@@ -1,4 +1,3 @@
-using DataEntity;
 using DataEntity.Data;
 using SP_RezervaceMistnosti.Helpers;
 using SP_RezervaceMistnosti.ViewModels;
@@ -28,23 +27,23 @@ namespace SP_RezervaceMistnosti.View
                 _vm.ZmenitCommand.Execute(rezervace);
         }
 
-        private bool OtevritRezervaci(RezervaceDbContext db, Rezervace? rezervace)
+        private bool OtevritRezervaci(Rezervace? rezervace)
         {
             string nazev = rezervace is null ? "Přidání rezervace" : "Změna rezervace";
             var editor = new RezervaceEditView();
             var dialog = VytvoritDialog(nazev, editor, 790, 645, 740, 470);
-            var vm = new RezervaceEditVM(db, rezervace, new Dialogy(dialog), nazev);
+            var vm = new RezervaceEditVM(rezervace, new Dialogy(dialog), nazev);
 
             ZobrazitDialog(dialog, editor, vm);
             return vm.Ulozeno;
         }
 
-        private void OtevritCiselnik(RezervaceDbContext db, bool mistnosti)
+        private void OtevritCiselnik(bool mistnosti)
         {
             string nazev = mistnosti ? "Zasedací místnosti" : "Zaměstnanci";
             var ciselnik = new CiselnikView(mistnosti);
             var dialog = VytvoritDialog(nazev, ciselnik, mistnosti ? 570 : 720, 500, mistnosti ? 490 : 650, 380);
-            var vm = new CiselnikVM(db, mistnosti, new Dialogy(dialog), nazev, ciselnik.DokoncitEditaci, ciselnik.ZrusitEditaci);
+            using var vm = new CiselnikVM(mistnosti, new Dialogy(dialog), nazev, ciselnik.DokoncitEditaci, ciselnik.ZrusitEditaci);
 
             ZobrazitDialog(dialog, ciselnik, vm);
         }

@@ -81,7 +81,7 @@
             </Border>
 
             <Grid Grid.Row="2">
-                <DataGrid x:Name="Prehled" ItemsSource="{Binding Rezervace}" SelectedItem="{Binding VybranaRezervace}"
+                <DataGrid x:Name="Prehled" ItemsSource="{Binding RezervaceView}" SelectedItem="{Binding VybranaRezervace}"
                           IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
                           HeadersVisibility="Column" MouseDoubleClick="Prehled_DoubleClick"
                           AutomationProperties.Name="Přehled rezervací">
